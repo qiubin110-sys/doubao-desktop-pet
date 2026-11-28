@@ -7,6 +7,7 @@
 ![install](https://img.shields.io/badge/easy%20install-one%20click-7bd88f?style=flat-square)
 ![update](https://img.shields.io/badge/self%20update-builtin-ffb6c1?style=flat-square)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)
+[![Release](https://github.com/qiubin110-sys/doubao-desktop-pet/actions/workflows/release.yml/badge.svg)](https://github.com/qiubin110-sys/doubao-desktop-pet/actions/workflows/release.yml)
 
 **一只住在 Windows 桌面上的 Q 版豆包**：透明置顶、会呼吸、会溜达，你敲字她就坐到小桌前陪你，戳一下又惊又喜，还会开口说话。
 

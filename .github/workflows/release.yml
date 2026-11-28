@@ -1,0 +1,117 @@
+name: Release
+
+# 推 tag（v1.2.0 这种）或手动触发，就是一次完整发版：
+#   打三件套 → 传 GitHub Release → 发 npm 包
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "要发布的版本号（如 1.1.1），必须与 version.json 一致"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 校验版本号
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content version.json -Raw | ConvertFrom-Json).version
+          $npmv = (Get-Content npm/package.json -Raw | ConvertFrom-Json).version
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $tag = "v${{ inputs.version }}"
+          } else {
+            $tag = "${{ github.ref_name }}"
+          }
+          if ($tag -ne "v$v") {
+            throw "tag $tag 与 version.json 里的 $v 不一致：先跑 packaging/release.ps1 -Version $v 升版本再推"
+          }
+          if ($npmv -ne $v) {
+            throw "npm/package.json 是 $npmv，与 version.json 的 $v 不一致"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          Write-Host "发布版本：$tag"
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: pip install -r requirements.txt pyinstaller psutil
+
+      - name: 打包三件套
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File packaging/build.ps1
+
+      - name: 整理发布资产
+        id: assets
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $out = "packaging/release"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item "豆包桌宠.exe" "$out/DoubaoPet-$v-portable.exe" -Force
+          Copy-Item "安装豆包桌宠.exe" "$out/DoubaoPet-Setup-$v.exe" -Force
+          Copy-Item "卸载豆包桌宠.exe" "$out/DoubaoPet-Uninstall-$v.exe" -Force
+
+          $zip = "$out/DoubaoPet-$v-win-x64.zip"
+          if (-not (Test-Path $zip)) { throw "构建没产出 $zip" }
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToUpper()
+
+          Get-ChildItem $out | Select-Object Name, @{n = "MB"; e = { [math]::Round($_.Length / 1MB, 1) } } | Format-Table -AutoSize
+          "zip_sha256=$hash" >> $env:GITHUB_OUTPUT
+
+          @"
+          ### Scoop 清单要同步的值
+          - version: $v
+          - hash: $hash
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      - name: 创建 GitHub Release
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $noteFile = "docs/release-notes/v$v.md"
+          if (Test-Path $noteFile) {
+            gh release create "v$v" packaging/release/* --title "豆包桌宠 v$v" --notes-file $noteFile
+          } else {
+            gh release create "v$v" packaging/release/* --title "豆包桌宠 v$v" --generate-notes
+          }
+
+      - name: 安装 Node
+        if: env.NPM_TOKEN != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: 发布 npm 包
+        if: env.NPM_TOKEN != ''
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $npmrc = Join-Path $env:RUNNER_TEMP "npmrc.publish"
+          "registry=https://registry.npmjs.org/`n//registry.npmjs.org/:_authToken=$env:NPM_TOKEN" | Set-Content -LiteralPath $npmrc -Encoding ASCII
+          Push-Location npm
+          npm publish --userconfig $npmrc --registry=https://registry.npmjs.org --access public
+          Pop-Location
+          Write-Host "npm 已发布 doubao-pet@$v"
