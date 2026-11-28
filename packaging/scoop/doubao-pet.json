@@ -1,0 +1,34 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ScoopInstaller/Scoop/master/schema.json",
+  "version": "1.0.0",
+  "description": "豆包桌宠：透明置顶的桌面桌宠，陪你打字、会溜达、会打瞌睡",
+  "homepage": "https://github.com/qiubin110-sys/doubao-desktop-pet",
+  "license": "MIT",
+  "notes": [
+    "第一次运行后可在设置里开启「开机自动启动」。",
+    "卸载：scoop uninstall doubao-pet，并手动删除 %APPDATA%\\DoubaoPet"
+  ],
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.0.0/DoubaoPet-1.0.0-win-x64.zip",
+      "hash": "6FAD87D2E40C8D817D71B0CA0A4C81847B5758798A055718FC2762057CA6B550"
+    }
+  },
+  "bin": "DoubaoPet.exe",
+  "shortcuts": [
+    [
+      "DoubaoPet.exe",
+      "豆包桌宠"
+    ]
+  ],
+  "checkver": {
+    "github": "https://github.com/qiubin110-sys/doubao-desktop-pet"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v$version/DoubaoPet-$version-win-x64.zip"
+      }
+    }
+  }
+}
