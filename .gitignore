@@ -38,3 +38,4 @@ packaging/setup/icon.ico
 # 发布包副本（体积大，不入库）
 发布包/
 /DoubaoPet-Setup-1.0.0.exe
+packaging/setup/*.spec

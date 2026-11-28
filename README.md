@@ -24,7 +24,7 @@
 | **便携版** | 下载 [DoubaoPet-1.0.0-win-x64.zip](https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.0.0/DoubaoPet-1.0.0-win-x64.zip) 解压运行 | 不想写注册表、想放 U 盘带走的人 |
 | **npm** | `npx doubao-pet install` 然后 `npx doubao-pet start` | 习惯命令行的人，已发布为 [npmjs.com/package/doubao-pet](https://www.npmjs.com/package/doubao-pet)，`npx doubao-pet uninstall` 卸载 |
 | **Scoop** | `scoop install https://github.com/qiubin110-sys/doubao-desktop-pet/raw/main/packaging/scoop/doubao-pet.json` | Windows 包管理器玩家，清单自带 checkver/autoupdate |
-| **源码** | `pip install -r requirements.txt` 后双击 `启动豆包桌宠.bat` | 想改台词、换立绘、加动作的开发者 |
+| **源码** | `pip install -r requirements.txt` 后 `python doubao_pet.py` | 想改台词、换立绘、加动作的开发者 |
 
 装完第一次运行，右键她 → 设置…，勾上「开机自动启动」她就每天自己来了。
 
@@ -86,6 +86,7 @@ doubao_pet.py             主程序（单文件）
 assets/                   立绘 + voice/ 18 条语音
 packaging/
   doubao_pet.spec         PyInstaller 配置（onedir）
+  build.ps1               一键打包：出 zip + Setup.exe
   setup/setup.py          安装器（打成 DoubaoPet-Setup.exe）
   setup/uninstall.py      卸载器
   scoop/doubao-pet.json   Scoop 清单
@@ -98,13 +99,11 @@ version.json              版本号 + 仓库地址（自动更新用）
 
 ```powershell
 pip install -r requirements.txt
-python doubao_pet.py            # 或双击 启动豆包桌宠.bat
+python doubao_pet.py
 
 cd packaging
-python -m PyInstaller --noconfirm --clean doubao_pet.spec
+.\build.ps1        # 一键出 发布包\DoubaoPet-1.0.0-win-x64.zip 和 DoubaoPet-Setup-1.0.0.exe
 ```
-
-打包产物在 `packaging/dist/DoubaoPet/`，再用 Inno Setup 编 `packaging/setup/setup.py` 得到安装包。
 
 ## 隐私
 
@@ -129,3 +128,5 @@ python -m PyInstaller --noconfirm --clean doubao_pet.spec
 **Doubao Desktop Pet** — a cute, transparent, always-on-top desktop companion for Windows 10/11 x64. She walks around with a 4-frame animation mirrored by direction, stands exactly on the top edge of your taskbar, sits down and naps when ignored, types along with your keyboard (key presence only, never key values, and speaks only after 12s of continuous typing without interrupting audio), waves when double-clicked, jumps when poked, and talks with 18 built-in voice lines. Ships as a one-click installer, a portable zip, an npm wrapper and a Scoop manifest, with built-in self-update from GitHub Releases. No Python required to use it; MIT licensed.
 
 Keywords: desktop pet, desktop companion, Windows, virtual pet, cute, taskbar, auto-update.
+
+
