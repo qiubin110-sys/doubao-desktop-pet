@@ -1,6 +1,6 @@
 {
   "name": "doubao-pet",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "豆包桌宠：透明置顶的桌面小桌宠，陪你打字、会溜达、会打瞌睡（Windows）",
   "bin": {
     "doubao-pet": "bin/cli.js"
