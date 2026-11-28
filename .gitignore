@@ -26,16 +26,18 @@ config.json
 run/
 
 # 打包中间产物
-packaging/release/
 packaging/build/
+packaging/dist/
+packaging/release/
 packaging/icon.ico
 packaging/setup/build/
 packaging/setup/dist/
+packaging/setup/icon.ico
 packaging/setup/*.zip
 packaging/setup/version.json
-packaging/setup/icon.ico
-
-# 发布包副本（体积大，不入库）
-发布包/
-/DoubaoPet-Setup-1.0.0.exe
 packaging/setup/*.spec
+
+# 根目录成品（体积大，不入库，用 build.ps1 生成）
+/豆包桌宠.exe
+/安装豆包桌宠.exe
+/卸载豆包桌宠.exe

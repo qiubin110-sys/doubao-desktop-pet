@@ -79,6 +79,16 @@
 
 右键菜单或设置页里的「检查更新…」→ 查 GitHub Releases 最新版 → 有新版本就下载 Setup 并静默覆盖安装（`/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`），装完她自己回来。
 
+## 项目根目录三件套
+
+```
+豆包桌宠.exe        单文件便携版，双击直接玩（不需要安装）
+安装豆包桌宠.exe     安装器：装进系统，带开始菜单/桌面快捷方式和「设置→应用」卸载项
+卸载豆包桌宠.exe     独立卸载器，双击即可把安装版、自启项、快捷方式和配置一起清干净
+```
+
+想让全家人（其实是全桌面）都认识她，先双击 `安装豆包桌宠.exe`；只想临时玩一下，双击 `豆包桌宠.exe` 就行。
+
 ## 目录结构
 
 ```
@@ -86,7 +96,8 @@ doubao_pet.py             主程序（单文件）
 assets/                   立绘 + voice/ 18 条语音
 packaging/
   doubao_pet.spec         PyInstaller 配置（onedir）
-  build.ps1               一键打包：出 zip + Setup.exe
+  build.ps1               一键打包：出根目录三件套
+  make_icon.py            从 idle.png 生成 icon.ico
   setup/setup.py          安装器（打成 DoubaoPet-Setup.exe）
   setup/uninstall.py      卸载器
   scoop/doubao-pet.json   Scoop 清单
@@ -102,7 +113,7 @@ pip install -r requirements.txt
 python doubao_pet.py
 
 cd packaging
-.\build.ps1        # 一键出 发布包\DoubaoPet-1.0.0-win-x64.zip 和 DoubaoPet-Setup-1.0.0.exe
+.\build.ps1        # 一键重出根目录三件套（单文件版 / 安装器 / 独立卸载器）
 ```
 
 ## 隐私
