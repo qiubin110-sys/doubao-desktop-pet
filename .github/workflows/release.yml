@@ -91,10 +91,13 @@ jobs:
         run: |
           $v = "${{ steps.ver.outputs.version }}"
           $noteFile = "docs/release-notes/v$v.md"
+          $files = Get-ChildItem "packaging/release" -File | ForEach-Object { $_.FullName }
+          if ($files.Count -lt 3) { throw "发布资产不足三个，打包可能失败" }
+          Write-Host "上传资产：`n$($files -join "`n")"
           if (Test-Path $noteFile) {
-            gh release create "v$v" packaging/release/* --title "豆包桌宠 v$v" --notes-file $noteFile
+            gh release create "v$v" $files --title "豆包桌宠 v$v" --notes-file $noteFile
           } else {
-            gh release create "v$v" packaging/release/* --title "豆包桌宠 v$v" --generate-notes
+            gh release create "v$v" $files --title "豆包桌宠 v$v" --generate-notes
           }
 
       - name: 安装 Node
