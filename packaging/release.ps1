@@ -31,8 +31,18 @@ $np | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "npm/package.json" -En
 
 Write-Host "== 2/6 同步 README 里的版本与下载链接" -ForegroundColor Cyan
 $readme = Get-Content "README.md" -Raw -Encoding UTF8
-$readme = $readme.Replace("v$old", "v$Version")
-$readme = $readme.Replace("DoubaoPet-$old", "DoubaoPet-$Version")
+# 只动「徽章 + 下载链接」，不碰历史更新日志里的旧版本号
+$readme = $readme.Replace("version-v$old", "version-v$Version")
+$readme = $readme.Replace("/v$old/DoubaoPet-$old", "/v$Version/DoubaoPet-$Version")
+if (Test-Path "docs/release-notes/v$Version.md") {
+    $notesText = Get-Content "docs/release-notes/v$Version.md" -Raw -Encoding UTF8
+    $sumLines = ($notesText -split "`r?`n" | Where-Object { $_ -match '^-\s' }) -join "`r`n"
+    $logAnchor = "## 更新日志`r`n"
+    if ($readme.Contains($logAnchor) -and $sumLines) {
+        $block = "## 更新日志`r`n`r`n**v$Version**`r`n$sumLines`r`n`r`n"
+        $readme = $readme.Replace($logAnchor, $block)
+    }
+}
 Set-Content -LiteralPath "README.md" -Value $readme -Encoding UTF8 -NoNewline
 
 Write-Host "== 3/6 同步 Scoop 清单（hash 等 CI 出包后按日志回填）" -ForegroundColor Cyan
