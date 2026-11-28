@@ -5,12 +5,16 @@
 """
 
 import os
+import sys
 import json
 import math
 import random
+import tempfile
 import time
+import urllib.request
 import ctypes
 import subprocess
+import wave
 
 from PIL import Image
 from PyQt5.QtCore import Qt, QTimer, QPoint, QRectF, QUrl
@@ -31,6 +35,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QFormLayout,
     QGroupBox,
+    QMessageBox,
 )
 
 try:
@@ -43,15 +48,26 @@ try:
 except ImportError:
     winsound = None
 
+FROZEN = getattr(sys, "frozen", False)      # PyInstaller 打包后为 True
 BASE = os.path.dirname(os.path.abspath(__file__))
-ASSETS = os.path.join(BASE, "assets")
+if FROZEN:
+    APP_DIR = os.path.dirname(os.path.abspath(sys.executable))   # exe 所在目录
+    RES_DIR = getattr(sys, "_MEIPASS", APP_DIR)                  # 内置资源目录
+    DATA_DIR = os.path.join(os.environ.get("APPDATA") or APP_DIR, "DoubaoPet")
+else:
+    APP_DIR = BASE
+    RES_DIR = BASE
+    DATA_DIR = BASE
+os.makedirs(DATA_DIR, exist_ok=True)
+ASSETS = os.path.join(RES_DIR, "assets")
 VOICE = os.path.join(ASSETS, "voice")
-CONFIG_PATH = os.path.join(BASE, "config.json")
-RUN_DIR = os.path.join(BASE, "run")          # 运行期小文件：pid、退出标记
+CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
+RUN_DIR = os.path.join(DATA_DIR, "run")          # 运行期小文件：pid、退出标记
 PET_PID = os.path.join(RUN_DIR, "pet.pid")
 WATCH_PID = os.path.join(RUN_DIR, "watch.pid")
 PET_QUIT_FLAG = os.path.join(RUN_DIR, "pet.quit")
 WATCH_SCRIPT = os.path.join(BASE, "doubao_watch.py")
+VERSION_FILE = os.path.join(RES_DIR, "version.json")
 
 AUTORUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 AUTORUN_NAME = "DoubaoDesktopPet"
@@ -107,10 +123,12 @@ def write_pid(path, pid):
 def set_autostart(enable):
     """登录自启：写/删 HKCU 的 Run 项（不需要管理员）
 
-    直接登记桌宠本体——它自己常驻，客户端不在就躲起来。
-    不再依赖额外的守护进程，少一层就少一处会挂的地方。
+    打包后直接登记 exe，源码运行时登记 pythonw + 脚本。
     """
-    cmd = '"%s" "%s"' % (pythonw_exe(), os.path.abspath(__file__))
+    if FROZEN:
+        cmd = '"%s"' % os.path.abspath(sys.executable)
+    else:
+        cmd = '"%s" "%s"' % (pythonw_exe(), os.path.abspath(__file__))
     try:
         if enable:
             subprocess.run(["reg", "add", "HKCU\\" + AUTORUN_KEY, "/v", AUTORUN_NAME,
@@ -124,8 +142,94 @@ def set_autostart(enable):
         return False
 
 
+def load_version_info():
+    """读版本号与仓库地址（打包后随 exe 一起分发）"""
+    ver, repo = "0.0.0", "qiubin110-sys/doubao-desktop-pet"
+    try:
+        with open(VERSION_FILE, "r", encoding="utf-8") as f:
+            info = json.load(f)
+        ver = str(info.get("version", ver))
+        repo = str(info.get("repo", repo))
+    except Exception:
+        pass
+    return ver, repo
+
+
+APP_VERSION, GH_REPO = load_version_info()
+
+
+def _vtuple(v):
+    parts = []
+    for p in str(v).lstrip("vV").replace("-", ".").split("."):
+        num = "".join(ch for ch in p if ch.isdigit())
+        parts.append(int(num) if num else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:3])
+
+
+def fetch_latest_release():
+    """查 GitHub 最新 Release，返回 {version, setup_url, page}；失败返回 (None, 原因)"""
+    url = "https://api.github.com/repos/%s/releases/latest" % GH_REPO
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "DoubaoPet/%s" % APP_VERSION,
+        "Accept": "application/vnd.github+json",
+    })
+    with urllib.request.urlopen(req, timeout=6) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    tag = str(data.get("tag_name", "")).strip()
+    setup_url = ""
+    for asset in data.get("assets", []) or []:
+        name = str(asset.get("name", ""))
+        if name.lower().endswith(".exe") and "setup" in name.lower():
+            setup_url = asset.get("browser_download_url", "")
+            break
+    if not setup_url:
+        for asset in data.get("assets", []) or []:
+            name = str(asset.get("name", ""))
+            if name.lower().endswith(".exe"):
+                setup_url = asset.get("browser_download_url", "")
+                break
+    return {"version": tag.lstrip("vV") or tag, "setup_url": setup_url,
+            "page": data.get("html_url", "")}, None
+
+
+def check_update_interactive(parent=None):
+    """手动检查更新：有新版就下载安装包并替换自己"""
+    try:
+        info, err = fetch_latest_release()
+    except Exception as e:
+        QMessageBox.information(parent, "检查更新", "连不上 GitHub，稍后再试。\n\n%s" % e)
+        return
+    if err:
+        QMessageBox.information(parent, "检查更新", err)
+        return
+    new_v, cur_v = info["version"], APP_VERSION
+    if _vtuple(new_v) <= _vtuple(cur_v):
+        QMessageBox.information(parent, "检查更新",
+                                "已经是最新版啦～\n\n当前版本 %s" % cur_v)
+        return
+    if not info["setup_url"]:
+        QMessageBox.information(parent, "检查更新",
+                                "发现新版 %s，但没有可下载的安装包。\n%s" % (new_v, info["page"]))
+        return
+    ask = QMessageBox.question(
+        parent, "发现新版本",
+        "当前 %s → 新版 %s\n\n要不要现在下载并自动安装？装完她会自己回来。" % (cur_v, new_v),
+        QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+    if ask != QMessageBox.Yes:
+        return
+    try:
+        tmp = os.path.join(tempfile.gettempdir(), "DoubaoPet-Setup-%s.exe" % new_v)
+        urllib.request.urlretrieve(info["setup_url"], tmp)
+        # Inno Setup 静默安装：关掉正在运行的实例，装完自动拉起
+        subprocess.Popen([tmp, "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
+        QApplication.quit()
+    except Exception as e:
+        QMessageBox.warning(parent, "更新失败", "下载或启动安装包失败：\n%s" % e)
+
+
 def stop_watcher():
-    """清理旧版守护进程留下的进程与 pid 文件（老版本升级上来的兼容处理）"""
     pid = read_pid(WATCH_PID)
     if pid_alive(pid):
         try:
@@ -207,6 +311,10 @@ LINES_SLEEP_WAKE = [
 ]
 HELLO_LINE = ("嗨，我上线啦～", "hello")
 
+# 打字碎碎念的门槛：连打满这么多秒才吭声；两句之间至少隔这么久
+TYPE_LINE_AFTER = 12.0
+TYPE_LINE_GAP = 40.0
+
 # 监听哪些键（只看"有没有按"，不读任何内容）
 VK_CODES = (
     list(range(0x41, 0x5B))
@@ -282,11 +390,18 @@ class Sound:
         self.enabled = enabled
         self.last_play = 0.0
         self.players = {}
+        self.durs = {}
+        self.busy_until = 0.0
         self.qt_ok = QSoundEffect is not None
         for key, fn in VOICE_FILES:
             path = os.path.join(VOICE, fn)
             if not os.path.exists(path):
                 continue
+            try:
+                with wave.open(path, "rb") as w:
+                    self.durs[key] = float(w.getnframes()) / float(w.getframerate())
+            except Exception:
+                self.durs[key] = 1.6
             effect = None
             if self.qt_ok:
                 try:
@@ -306,18 +421,27 @@ class Sound:
     def set_enabled(self, enabled):
         self.enabled = enabled
 
+    def is_busy(self):
+        """上一句还没说完"""
+        return time.time() < self.busy_until
+
     def play(self, key):
-        if not self.enabled or time.time() - self.last_play < 0.7:
-            return
+        now = time.time()
+        if not self.enabled or now - self.last_play < 0.7:
+            return False
+        if now < self.busy_until:      # 正在说别的，别插嘴
+            return False
         effect, path = self.players.get(key, (None, None))
         if path is None:
-            return
-        self.last_play = time.time()
+            return False
+        self.last_play = now
+        # 语音结束后再留 0.25s 尾巴，避免两句贴太紧
+        self.busy_until = now + self.durs.get(key, 1.6) + 0.25
         if effect is not None and effect.isLoaded():
             try:
                 effect.stop()
                 effect.play()
-                return
+                return True
             except Exception:
                 pass
         if winsound is not None:
@@ -325,8 +449,10 @@ class Sound:
                 winsound.PlaySound(
                     path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT
                 )
+                return True
             except Exception:
                 pass
+        return False
 
 
 class KeyWatch:
@@ -443,6 +569,18 @@ class SettingsDialog(QDialog):
         vol_row.addWidget(self.lbl_vol)
         f2.addRow("音量", self._wrap(vol_row))
         root.addWidget(g2)
+
+        # 关于 / 更新
+        g5 = QGroupBox("关于")
+        f5 = QFormLayout(g5)
+        f5.setSpacing(10)
+        self.lbl_ver = QLabel("豆包桌宠 %s" % APP_VERSION)
+        self.lbl_ver.setObjectName("value")
+        f5.addRow("版本", self.lbl_ver)
+        self.btn_update = QPushButton("检查更新")
+        self.btn_update.clicked.connect(lambda: check_update_interactive(self))
+        f5.addRow("", self.btn_update)
+        root.addWidget(g5)
 
         # 互动
         g3 = QGroupBox("互动")
@@ -594,6 +732,7 @@ class Pet(QWidget):
         self.speed = 0
         self.last_touch = time.time()
         self.last_key = 0.0
+        self.type_since = 0.0
         self.key_hits = []
         self.kb_enabled = bool(self.cfg["kb_on"])
         self.passthrough = False
@@ -703,7 +842,9 @@ class Pet(QWidget):
         self.sound.play(key)
 
     def speak(self, line, seconds=3.0):
-        """line = (台词, 语音键)：气泡和语音同时出"""
+        """line = (台词, 语音键)：气泡和语音同时出；上一句没说完就不插嘴"""
+        if self.sound.enabled and self.sound.is_busy():
+            return
         text, key = line
         self.alert(text, seconds)
         self.say(key)
@@ -744,6 +885,9 @@ class Pet(QWidget):
         if not self.kb_enabled:
             return
         now = time.time()
+        # 连续打字计时：停顿超过 2.5 秒就重新起算
+        if now - self.last_key > 2.5:
+            self.type_since = now
         self.last_key = now
         self.key_hits.append(now)
         self.key_hits = [t for t in self.key_hits if now - t <= 2.0]
@@ -751,7 +895,10 @@ class Pet(QWidget):
             self.sleeping = False
         if self.walking:
             self.stop_walk()
-        if now - self.typing_line_shown > 90 and len(self.key_hits) >= 4 and random.random() < 0.25:
+        # 只有"连打 12 秒以上"才可能冒一句，且两句话至少隔 40 秒
+        if (now - self.type_since >= TYPE_LINE_AFTER
+                and now - self.typing_line_shown >= TYPE_LINE_GAP
+                and random.random() < 0.35):
             self.typing_line_shown = now
             self.speak(random.choice(LINES_TYPING), 2.5)
 
@@ -1086,6 +1233,8 @@ class Pet(QWidget):
         a_through = menu.addAction("鼠标穿透（开/关）")
         a_hide = menu.addAction("暂时躲起来")
         a_quit = menu.addAction("退出桌宠")
+        menu.addSeparator()
+        a_update = menu.addAction("检查更新…（当前 %s）" % APP_VERSION)
         act = menu.exec_(e.globalPos())
         if act == a_set:
             self.open_settings()
@@ -1101,6 +1250,8 @@ class Pet(QWidget):
             self.hide()
         elif act == a_quit:
             QApplication.quit()
+        elif act == a_update:
+            check_update_interactive(self)
 
 
 def enable_dpi_awareness():
@@ -1127,6 +1278,7 @@ def main():
     m = QMenu()
     m.addAction("设置…", pet.open_settings)
     m.addAction("叫她出来", pet.show)
+    m.addAction("检查更新…", lambda: check_update_interactive(None))
     m.addAction("退出", app.quit)
     tray.setContextMenu(m)
     tray.activated.connect(
@@ -1145,7 +1297,7 @@ if __name__ == "__main__":
         import traceback
         import datetime
 
-        log = os.path.join(BASE, "crash.log")
+        log = os.path.join(DATA_DIR, "crash.log")
         with open(log, "a", encoding="utf-8") as f:
             f.write(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") + "\n")
             f.write(traceback.format_exc() + "\n")

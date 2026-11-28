@@ -24,3 +24,13 @@ config.json
 
 # 运行期文件（pid、退出标记）
 run/
+
+# 打包中间产物
+packaging/release/
+packaging/build/
+packaging/icon.ico
+packaging/setup/build/
+packaging/setup/dist/
+packaging/setup/*.zip
+packaging/setup/version.json
+packaging/setup/icon.ico
