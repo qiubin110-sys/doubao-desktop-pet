@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | **安装包（推荐）** | 下载 [DoubaoPet-Setup-1.0.0.exe](https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.0.0/DoubaoPet-Setup-1.0.0.exe) 双击安装 | 只想快点见到她的人。免管理员，桌面/开始菜单有快捷方式，设置里可卸载 |
 | **便携版** | 下载 [DoubaoPet-1.0.0-win-x64.zip](https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.0.0/DoubaoPet-1.0.0-win-x64.zip) 解压运行 | 不想写注册表、想放 U 盘带走的人 |
-| **npm** | `npx doubao-pet install` 然后 `npx doubao-pet start` | 习惯命令行的人；`npx doubao-pet uninstall` 卸载 |
+| **npm** | `npm i -g ./npm` 后 `doubao-pet install`、`doubao-pet start` | 习惯命令行的人。npm 包装已就绪但还没发布到 registry，想用 `npx doubao-pet` 得先 `npm publish` |
 | **Scoop** | `scoop install https://github.com/qiubin110-sys/doubao-desktop-pet/raw/main/packaging/scoop/doubao-pet.json` | Windows 包管理器玩家，清单自带 checkver/autoupdate |
 | **源码** | `pip install -r requirements.txt` 后双击 `启动豆包桌宠.bat` | 想改台词、换立绘、加动作的开发者 |
 
