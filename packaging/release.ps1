@@ -34,6 +34,7 @@ $readme = Get-Content "README.md" -Raw -Encoding UTF8
 # 只动「徽章 + 下载链接」，不碰历史更新日志里的旧版本号
 $readme = $readme.Replace("version-v$old", "version-v$Version")
 $readme = $readme.Replace("/v$old/DoubaoPet-$old", "/v$Version/DoubaoPet-$Version")
+$readme = $readme.Replace("DoubaoPet-$old", "DoubaoPet-$Version")
 if (Test-Path "docs/release-notes/v$Version.md") {
     $notesText = Get-Content "docs/release-notes/v$Version.md" -Raw -Encoding UTF8
     $sumLines = ($notesText -split "`r?`n" | Where-Object { $_ -match '^-\s' }) -join "`r`n"
@@ -83,3 +84,4 @@ Write-Host ""
 Write-Host "推完了。GitHub Actions 会接手：打三件套 → 发 Release → 发 npm。" -ForegroundColor Green
 Write-Host "看进度： https://github.com/qiubin110-sys/doubao-desktop-pet/actions"
 Write-Host "出包后把日志里的 Scoop hash 回填到 $scoopPath，再补一个 chore commit。" -ForegroundColor Yellow
+

@@ -22,8 +22,8 @@
 | 方式 | 怎么装 | 适合谁 |
 | --- | --- | --- |
 | **安装包（推荐）** | 下载 [DoubaoPet-Setup-1.1.0.exe](https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.1.0/DoubaoPet-Setup-1.1.0.exe) 双击安装 | 只想快点见到她的人。免管理员，桌面/开始菜单有快捷方式，设置里可卸载 |
-| **单文件版** | 下载 [DoubaoPet-1.1.0-portable.exe](https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.1.1/DoubaoPet-1.1.1-portable.exe) 双击就跑 | 想「一个 exe 揣兜里」的人，不装、不解压、绿色运行 |
-| **便携版** | 下载 [DoubaoPet-1.1.0-win-x64.zip](https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.1.1/DoubaoPet-1.1.1-win-x64.zip) 解压运行 | 不想写注册表、想放 U 盘带走的人 |
+| **单文件版** | 下载 [DoubaoPet-1.1.1-portable.exe](https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.1.1/DoubaoPet-1.1.1-portable.exe) 双击就跑 | 想「一个 exe 揣兜里」的人，不装、不解压、绿色运行 |
+| **便携版** | 下载 [DoubaoPet-1.1.1-win-x64.zip](https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.1.1/DoubaoPet-1.1.1-win-x64.zip) 解压运行 | 不想写注册表、想放 U 盘带走的人 |
 | **npm** | `npx doubao-pet install` 然后 `npx doubao-pet start` | 习惯命令行的人，已发布为 [npmjs.com/package/doubao-pet](https://www.npmjs.com/package/doubao-pet)，`npx doubao-pet uninstall` 卸载 |
 | **Scoop** | `scoop install https://github.com/qiubin110-sys/doubao-desktop-pet/raw/main/packaging/scoop/doubao-pet.json` | Windows 包管理器玩家，清单自带 checkver/autoupdate |
 | **源码** | `pip install -r requirements.txt` 后 `python doubao_pet.py` | 想改台词、换立绘、加动作的开发者 |
