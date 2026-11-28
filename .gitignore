@@ -41,3 +41,4 @@ packaging/setup/*.spec
 /豆包桌宠.exe
 /安装豆包桌宠.exe
 /卸载豆包桌宠.exe
+packaging/*.spec
