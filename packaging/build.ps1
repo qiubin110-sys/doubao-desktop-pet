@@ -36,7 +36,7 @@ if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path "dist\DoubaoPet\*" -DestinationPath $zip -CompressionLevel Optimal
 Set-Location "$here\setup"
 Copy-Item "..\release\$zipName" "." -Force
-& $py -m PyInstaller --noconfirm --clean --onefile --windowed --name DoubaoPet-Setup --icon "$here\icon.ico" --add-data "$zipName;." --add-data "..\version.json;." setup.py
+& $py -m PyInstaller --noconfirm --clean --onefile --windowed --name DoubaoPet-Setup --icon "$here\icon.ico" --add-data "$zipName;." --add-data "$here\..\..\version.json;." setup.py
 Set-Location $here
 
 Write-Host "== 5/6 单文件便携版" -ForegroundColor Cyan
@@ -53,3 +53,4 @@ Copy-Item "setup\dist\DoubaoPet-Setup.exe" "$root\安装豆包桌宠.exe" -Force
 
 Write-Host "完成，根目录三件套已更新：" -ForegroundColor Green
 Get-ChildItem $root -Filter "*.exe" | Select-Object Name, @{n="MB";e={[math]::Round($_.Length/1MB,1)}} | Format-Table -AutoSize
+
