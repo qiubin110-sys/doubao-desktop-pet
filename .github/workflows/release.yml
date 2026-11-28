@@ -69,9 +69,9 @@ jobs:
           $v = "${{ steps.ver.outputs.version }}"
           $out = "packaging/release"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Copy-Item "豆包桌宠.exe" "$out/DoubaoPet-$v-portable.exe" -Force
-          Copy-Item "安装豆包桌宠.exe" "$out/DoubaoPet-Setup-$v.exe" -Force
-          Copy-Item "卸载豆包桌宠.exe" "$out/DoubaoPet-Uninstall-$v.exe" -Force
+          Copy-Item "DoubaoPet-Portable.exe" "$out/DoubaoPet-$v-portable.exe" -Force
+          Copy-Item "DoubaoPet-Setup.exe" "$out/DoubaoPet-Setup-$v.exe" -Force
+          Copy-Item "DoubaoPet-Uninstall.exe" "$out/DoubaoPet-Uninstall-$v.exe" -Force
 
           $zip = "$out/DoubaoPet-$v-win-x64.zip"
           if (-not (Test-Path $zip)) { throw "构建没产出 $zip" }

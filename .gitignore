@@ -38,7 +38,7 @@ packaging/setup/version.json
 packaging/setup/*.spec
 
 # 根目录成品（体积大，不入库，用 build.ps1 生成）
-/豆包桌宠.exe
-/安装豆包桌宠.exe
-/卸载豆包桌宠.exe
+/DoubaoPet-Portable.exe
+/DoubaoPet-Setup.exe
+/DoubaoPet-Uninstall.exe
 packaging/*.spec

@@ -28,6 +28,17 @@ def msg(text, flags=0x40):
         return 1
 
 
+def installed_dir():
+    """读安装器写在注册表里的安装位置（可能装在别的盘）"""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINST_KEY) as k:
+            path, _ = winreg.QueryValueEx(k, "InstallLocation")
+            return path if path and os.path.isdir(path) else ""
+    except Exception:
+        return ""
+
+
 def run(cmd):
     subprocess.run(cmd, capture_output=True, creationflags=0x08000000)
 
@@ -40,7 +51,8 @@ def main():
 
     run(["taskkill", "/f", "/im", EXE_NAME])
     here = os.path.dirname(os.path.abspath(sys.executable))
-    installed = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "DoubaoPet")
+    installed_list = [installed_dir(),
+                      os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "DoubaoPet")]
     appdata = os.path.join(os.environ.get("APPDATA", ""), "DoubaoPet")
 
     run(['reg', 'delete', "HKCU\\" + RUN_KEY, "/v", RUN_VALUE, "/f"])
@@ -56,8 +68,8 @@ def main():
         except Exception:
             pass
 
-    for path in (installed, appdata):
-        if os.path.isdir(path) and os.path.abspath(path) != os.path.abspath(here):
+    for path in installed_list + [appdata]:
+        if path and os.path.isdir(path) and os.path.abspath(path) != os.path.abspath(here):
             shutil.rmtree(path, ignore_errors=True)
 
     if not SILENT:

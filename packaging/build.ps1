@@ -1,7 +1,7 @@
 # 一键打包：出根目录三件套
-#   豆包桌宠.exe        单文件便携版（双击直接玩）
-#   安装豆包桌宠.exe     安装器（装进系统 + 卸载项）
-#   卸载豆包桌宠.exe     独立卸载器
+#   DoubaoPet-Portable.exe  单文件便携版（双击直接玩）
+#   DoubaoPet-Setup.exe     安装器（可选安装目录 + 卸载项）
+#   DoubaoPet-Uninstall.exe 独立卸载器
 # 用法：在 packaging 目录下  .\build.ps1
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -35,21 +35,22 @@ $zip = "release\$zipName"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path "dist\DoubaoPet\*" -DestinationPath $zip -CompressionLevel Optimal
 Set-Location "$here\setup"
+Get-ChildItem "*.zip" -ErrorAction SilentlyContinue | Remove-Item -Force
 Copy-Item "..\release\$zipName" "." -Force
 & $py -m PyInstaller --noconfirm --clean --onefile --windowed --name DoubaoPet-Setup --icon "$here\icon.ico" --add-data "$zipName;." --add-data "$here\..\version.json;." setup.py
 Set-Location $here
 
 Write-Host "== 5/6 单文件便携版" -ForegroundColor Cyan
-& $py -m PyInstaller --noconfirm --clean --onefile --windowed --name "豆包桌宠" --icon icon.ico --add-data "..\assets;assets" --add-data "..\version.json;." "..\doubao_pet.py"
+& $py -m PyInstaller --noconfirm --clean --onefile --windowed --name "DoubaoPet-Portable" --icon icon.ico --add-data "..\assets;assets" --add-data "..\version.json;." "..\doubao_pet.py"
 
 Write-Host "== 6/6 独立卸载器" -ForegroundColor Cyan
 Set-Location "$here\setup"
-& $py -m PyInstaller --noconfirm --clean --onefile --windowed --name "卸载豆包桌宠" --icon "$here\icon.ico" uninstall_portable.py
+& $py -m PyInstaller --noconfirm --clean --onefile --windowed --name "DoubaoPet-Uninstall" --icon "$here\icon.ico" uninstall_portable.py
 Set-Location $here
 
-Copy-Item "dist\豆包桌宠.exe" $root -Force
-Copy-Item "setup\dist\卸载豆包桌宠.exe" $root -Force
-Copy-Item "setup\dist\DoubaoPet-Setup.exe" "$root\安装豆包桌宠.exe" -Force
+Copy-Item "dist\DoubaoPet-Portable.exe" $root -Force
+Copy-Item "setup\dist\DoubaoPet-Uninstall.exe" $root -Force
+Copy-Item "setup\dist\DoubaoPet-Setup.exe" "$root\DoubaoPet-Setup.exe" -Force
 
 Write-Host "完成，根目录三件套已更新：" -ForegroundColor Green
 Get-ChildItem $root -Filter "*.exe" | Select-Object Name, @{n="MB";e={[math]::Round($_.Length/1MB,1)}} | Format-Table -AutoSize

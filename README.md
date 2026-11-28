@@ -11,7 +11,7 @@
 
 **一只住在 Windows 桌面上的 Q 版豆包**：透明置顶、会呼吸、会溜达，你敲字她就坐到小桌前陪你，戳一下又惊又喜，还会开口说话。
 
-**下载安装包双击就装，不用装 Python、不用配置环境**——她现在是一个 76MB 的 `.exe` 安装器，桌面和开始菜单都有快捷方式，Windows 设置里能卸干净。
+**下载安装包双击就装，不用装 Python、不用配置环境**——她现在是一个 79MB 的 `.exe` 安装器，装哪儿你自己选，桌面和开始菜单都有快捷方式，Windows 设置里能卸干净。
 
 > 从 v1.0.0 起，她不再只是「一份源码」：安装包、便携版、npm、Scoop 四条通道都能装，还自带一键更新。源码只是给想改她的人留的后门。
 
@@ -21,7 +21,7 @@
 
 | 方式 | 怎么装 | 适合谁 |
 | --- | --- | --- |
-| **安装包（推荐）** | 下载 [DoubaoPet-Setup-1.1.0.exe](https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.1.0/DoubaoPet-Setup-1.1.0.exe) 双击安装 | 只想快点见到她的人。免管理员，桌面/开始菜单有快捷方式，设置里可卸载 |
+| **安装包（推荐）** | 下载 [DoubaoPet-Setup.exe](https://github.com/qiubin110-sys/doubao-desktop-pet/releases/latest/download/DoubaoPet-Setup.exe) 双击安装 | 只想快点见到她的人。**安装位置自己选**（默认 `%LOCALAPPDATA%\Programs\DoubaoPet`，也能选 D 盘），免管理员，桌面/开始菜单有快捷方式，设置里可卸载 |
 | **单文件版** | 下载 [DoubaoPet-1.1.1-portable.exe](https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.1.1/DoubaoPet-1.1.1-portable.exe) 双击就跑 | 想「一个 exe 揣兜里」的人，不装、不解压、绿色运行 |
 | **便携版** | 下载 [DoubaoPet-1.1.1-win-x64.zip](https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.1.1/DoubaoPet-1.1.1-win-x64.zip) 解压运行 | 不想写注册表、想放 U 盘带走的人 |
 | **npm** | `npx doubao-pet install` 然后 `npx doubao-pet start` | 习惯命令行的人，已发布为 [npmjs.com/package/doubao-pet](https://www.npmjs.com/package/doubao-pet)，`npx doubao-pet uninstall` 卸载 |
@@ -29,6 +29,10 @@
 | **源码** | `pip install -r requirements.txt` 后 `python doubao_pet.py` | 想改台词、换立绘、加动作的开发者 |
 
 装完第一次运行，右键她 → 设置…，勾上「开机自动启动」她就每天自己来了。
+
+安装器长这样，安装目录可以直接改：
+
+![installer](docs/installer.png)
 
 ## 为什么值得装
 
@@ -84,12 +88,12 @@
 ## 项目根目录三件套
 
 ```
-豆包桌宠.exe        单文件便携版，双击直接玩（不需要安装）
-安装豆包桌宠.exe     安装器：装进系统，带开始菜单/桌面快捷方式和「设置→应用」卸载项
-卸载豆包桌宠.exe     独立卸载器，双击即可把安装版、自启项、快捷方式和配置一起清干净
+DoubaoPet-Portable.exe   单文件便携版，双击直接玩（不需要安装）
+DoubaoPet-Setup.exe      安装器：可选安装目录，带快捷方式和「设置→应用」卸载项
+DoubaoPet-Uninstall.exe  独立卸载器，双击即可把安装版、自启项、快捷方式和配置一起清干净
 ```
 
-想让全家人（其实是全桌面）都认识她，先双击 `安装豆包桌宠.exe`；只想临时玩一下，双击 `豆包桌宠.exe` 就行。
+安装时能自己选目录（默认 `%LOCALAPPDATA%\Programs\DoubaoPet`，也可以选 D 盘等任意位置）；只想临时玩一下，双击 `DoubaoPet-Portable.exe` 就行。
 
 ## 目录结构
 
