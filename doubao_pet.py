@@ -10,6 +10,7 @@ import json
 import math
 import random
 import tempfile
+import threading
 import time
 import urllib.request
 import ctypes
@@ -17,7 +18,7 @@ import subprocess
 import wave
 
 from PIL import Image
-from PyQt5.QtCore import Qt, QTimer, QPoint, QRectF, QUrl
+from PyQt5.QtCore import Qt, QTimer, QPoint, QRectF, QUrl, QObject, pyqtSignal
 from PyQt5.QtGui import (QImage, QPixmap, QPainter, QColor, QFont, QFontMetrics,
                         QPainterPath, QIcon, QPen, QLinearGradient, qAlpha)
 from PyQt5.QtWidgets import (
@@ -36,6 +37,7 @@ from PyQt5.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QMessageBox,
+    QProgressBar,
 )
 
 try:
@@ -194,39 +196,317 @@ def fetch_latest_release():
             "page": data.get("html_url", "")}, None
 
 
+def _mb(num):
+    return "%.1f MB" % (float(num) / 1048576.0)
+
+
+class UpdateProgressDialog(QDialog):
+    """检查更新/下载更新时的小窗口：全程有状态，不会让人以为程序卡死"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("检查更新")
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
+        self.setFixedWidth(390)
+        self.setMinimumHeight(150)
+        self.setStyleSheet("""
+            QDialog { background: #FFF7FA; }
+            QLabel#title { color: #E4407B; font: bold 15px "Microsoft YaHei UI"; }
+            QLabel#body { color: #5A5A5A; font: 11px "Microsoft YaHei UI"; }
+            QLabel#extra { color: #9B9B9B; font: 10px "Microsoft YaHei UI"; }
+            QPushButton#primary { background: #F06292; color: white; border: none;
+                                  border-radius: 4px; padding: 7px 18px;
+                                  font: bold 11px "Microsoft YaHei UI"; }
+            QPushButton#primary:hover { background: #E2517F; }
+            QPushButton#secondary { background: #F2F2F2; color: #5A5A5A; border: none;
+                                    border-radius: 4px; padding: 7px 16px;
+                                    font: 11px "Microsoft YaHei UI"; }
+            QPushButton#secondary:hover { background: #E8E8E8; }
+            QProgressBar { border: 1px solid #F3D3DF; border-radius: 4px;
+                           background: #FBEAF0; }
+            QProgressBar::chunk { background: #F06292; border-radius: 3px; }
+        """)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 18, 22, 16)
+        lay.setSpacing(10)
+
+        self.title = QLabel("正在检查更新", self)
+        self.title.setObjectName("title")
+        lay.addWidget(self.title)
+
+        self.body = QLabel("正在连 GitHub 看看有没有新版本…", self)
+        self.body.setObjectName("body")
+        self.body.setWordWrap(True)
+        lay.addWidget(self.body)
+
+        self.bar = QProgressBar(self)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(14)
+        self.bar.setRange(0, 0)
+        lay.addWidget(self.bar)
+
+        self.extra = QLabel("", self)
+        self.extra.setObjectName("extra")
+        lay.addWidget(self.extra)
+        lay.addStretch(1)
+
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.btn_primary = QPushButton("好", self)
+        self.btn_primary.setObjectName("primary")
+        self.btn_primary.setCursor(Qt.PointingHandCursor)
+        self.btn_primary.hide()
+        self.btn_primary.clicked.connect(self._on_primary)
+        row.addWidget(self.btn_primary)
+        self.btn_secondary = QPushButton("取消", self)
+        self.btn_secondary.setObjectName("secondary")
+        self.btn_secondary.setCursor(Qt.PointingHandCursor)
+        self.btn_secondary.clicked.connect(self._on_secondary)
+        row.addWidget(self.btn_secondary)
+        lay.addLayout(row)
+
+        self._primary_cb = None
+        self._secondary_cb = None
+        self._dots = 0
+        self._base_text = "正在检查更新"
+        self._dot_timer = QTimer(self)
+        self._dot_timer.timeout.connect(self._tick_dots)
+
+    # ---- 标题上的点点点动画，表示程序还在干活
+    def _tick_dots(self):
+        self._dots = (self._dots + 1) % 4
+        self.title.setText(self._base_text + "." * self._dots)
+
+    def start_dots(self, text):
+        self._base_text = text
+        self._dots = 0
+        self.title.setText(text)
+        if not self._dot_timer.isActive():
+            self._dot_timer.start(420)
+
+    def stop_dots(self, text=None):
+        self._dot_timer.stop()
+        if text is not None:
+            self._base_text = text
+            self.title.setText(text)
+
+    # ---- 状态：忙碌（可带进度条）
+    def show_busy(self, title, body, determinate=False):
+        self.start_dots(title)
+        self.body.setText(body)
+        self.extra.setText("")
+        self.bar.show()
+        self.bar.setRange(0, 100 if determinate else 0)
+        self.bar.setValue(0)
+        self.btn_primary.hide()
+        self.btn_secondary.show()
+        self.btn_secondary.setText("取消")
+
+    # ---- 状态：提示（可选按钮）
+    def show_message(self, title, body, primary="好", secondary=None, extra=""):
+        self.stop_dots(title)
+        self.body.setText(body)
+        self.extra.setText(extra)
+        self.bar.hide()
+        self.btn_primary.setText(primary)
+        self.btn_primary.show()
+        if secondary:
+            self.btn_secondary.setText(secondary)
+            self.btn_secondary.show()
+        else:
+            self.btn_secondary.hide()
+
+    def set_progress(self, done, total):
+        if total and total > 0:
+            pct = int(min(100, done * 100 / total))
+            self.bar.setRange(0, 100)
+            self.bar.setValue(pct)
+            self.extra.setText("%d%% · %s / %s" % (pct, _mb(done), _mb(total)))
+        else:
+            self.bar.setRange(0, 0)
+            self.extra.setText(_mb(done))
+
+    def set_callbacks(self, primary=None, secondary=None):
+        self._primary_cb = primary
+        self._secondary_cb = secondary
+
+    def _on_primary(self):
+        cb, self._primary_cb = self._primary_cb, None
+        if cb:
+            cb()
+        else:
+            self.close()
+
+    def _on_secondary(self):
+        cb, self._secondary_cb = self._secondary_cb, None
+        if cb:
+            cb()
+        else:
+            self.reject()
+
+    def closeEvent(self, ev):
+        self._dot_timer.stop()
+        cb, self._secondary_cb = self._secondary_cb, None
+        if cb:
+            cb()
+        super().closeEvent(ev)
+
+
+class _UpdateBridge(QObject):
+    checked = pyqtSignal(object, str)
+    progress = pyqtSignal(int, int)
+    downloaded = pyqtSignal(str, str)
+
+
+_UPDATE_DIALOG = None
+
+
 def check_update_interactive(parent=None):
-    """手动检查更新：有新版就下载安装包并替换自己"""
-    try:
-        info, err = fetch_latest_release()
-    except Exception as e:
-        QMessageBox.information(parent, "检查更新", "连不上 GitHub，稍后再试。\n\n%s" % e)
-        return
-    if err:
-        QMessageBox.information(parent, "检查更新", err)
-        return
-    new_v, cur_v = info["version"], APP_VERSION
-    if _vtuple(new_v) <= _vtuple(cur_v):
-        QMessageBox.information(parent, "检查更新",
-                                "已经是最新版啦～\n\n当前版本 %s" % cur_v)
-        return
-    if not info["setup_url"]:
-        QMessageBox.information(parent, "检查更新",
-                                "发现新版 %s，但没有可下载的安装包。\n%s" % (new_v, info["page"]))
-        return
-    ask = QMessageBox.question(
-        parent, "发现新版本",
-        "当前 %s → 新版 %s\n\n要不要现在下载并自动安装？装完她会自己回来。" % (cur_v, new_v),
-        QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-    if ask != QMessageBox.Yes:
-        return
-    try:
-        tmp = os.path.join(tempfile.gettempdir(), "DoubaoPet-Setup-%s.exe" % new_v)
-        urllib.request.urlretrieve(info["setup_url"], tmp)
-        # Inno Setup 静默安装：关掉正在运行的实例，装完自动拉起
-        subprocess.Popen([tmp, "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
+    """手动检查更新：检查 / 下载 / 安装全程有状态提示"""
+    global _UPDATE_DIALOG
+    if _UPDATE_DIALOG is not None:
+        try:
+            if _UPDATE_DIALOG.isVisible():
+                _UPDATE_DIALOG.raise_()
+                _UPDATE_DIALOG.activateWindow()
+                return
+        except Exception:
+            pass
+
+    dlg = UpdateProgressDialog(parent)
+    _UPDATE_DIALOG = dlg
+    bridge = _UpdateBridge()
+    state = {"cancelled": False}
+
+    dlg.show_busy("正在检查更新", "正在连 GitHub 看看有没有新版本…")
+    dlg.set_callbacks(secondary=lambda: _cancel())
+    dlg.show()
+
+    def _cancel():
+        state["cancelled"] = True
+        dlg.stop_dots()
+        dlg.close()
+
+    dlg.finished.connect(lambda _r: _forget_dialog())
+
+    def _forget_dialog():
+        global _UPDATE_DIALOG
+        _UPDATE_DIALOG = None
+
+    # ---------- 1. 查版本 ----------
+    def _worker_check():
+        try:
+            info, err = fetch_latest_release()
+            bridge.checked.emit(info, err or "")
+        except Exception as e:
+            bridge.checked.emit(None, str(e))
+
+    def _on_checked(info, err):
+        if state["cancelled"] or not dlg.isVisible():
+            return
+        if err or not info:
+            dlg.show_message("检查失败", "连不上 GitHub，可能是网络问题，稍后再试试。",
+                             extra=str(err)[:200])
+            dlg.set_callbacks(primary=dlg.close, secondary=None)
+            return
+        new_v = info.get("version", "")
+        cur_v = APP_VERSION
+        if _vtuple(new_v) <= _vtuple(cur_v):
+            dlg.show_message("已经是最新版", "当前版本 %s，已经是最新的啦～" % cur_v)
+            dlg.set_callbacks(primary=dlg.close, secondary=None)
+            return
+        if not info.get("setup_url"):
+            dlg.show_message("没找到安装包",
+                             "发现有新版 %s，但 Release 里没有可下载的安装包。\n可以去下载页手动看看。"
+                             % new_v)
+            dlg.set_callbacks(primary=dlg.close, secondary=None)
+            return
+        dlg.show_message("发现新版本",
+                         "当前 %s → 新版 %s\n要现在下载并自动安装吗？装完她自己会回来。"
+                         % (cur_v, new_v),
+                         primary="马上更新", secondary="以后再说")
+        dlg.set_callbacks(primary=lambda: _start_download(info, new_v),
+                          secondary=lambda: (state.update(cancelled=True), dlg.close()))
+
+    # ---------- 2. 下载 ----------
+    def _start_download(info, new_v):
+        state["cancelled"] = False
+        dlg.show_busy("正在下载 %s" % new_v, "安装包比较大，下完会自动静默安装。", determinate=True)
+        dlg.set_callbacks(secondary=lambda: _cancel())
+
+        def _worker_download():
+            tmp = os.path.join(tempfile.gettempdir(), "DoubaoPet-Setup-%s.exe" % new_v)
+            try:
+                req = urllib.request.Request(info["setup_url"], headers={
+                    "User-Agent": "DoubaoPet/%s" % APP_VERSION,
+                })
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    total = int(resp.headers.get("Content-Length") or 0)
+                    got = 0
+                    last = 0.0
+                    with open(tmp, "wb") as f:
+                        while True:
+                            if state["cancelled"]:
+                                raise RuntimeError("cancelled")
+                            chunk = resp.read(65536)
+                            if not chunk:
+                                break
+                            f.write(chunk)
+                            got += len(chunk)
+                            now = time.time()
+                            if now - last > 0.2:
+                                last = now
+                                bridge.progress.emit(got, total)
+                bridge.downloaded.emit(tmp, "")
+            except Exception as e:
+                bridge.downloaded.emit("", "cancelled" if str(e) == "cancelled" else str(e))
+
+        threading.Thread(target=_worker_download, daemon=True).start()
+
+    def _on_progress(done, total):
+        if not state["cancelled"] and dlg.isVisible():
+            dlg.set_progress(done, total)
+
+    def _on_downloaded(path, err):
+        if state["cancelled"]:
+            if path and os.path.exists(path):
+                try:
+                    os.remove(path)
+                except Exception:
+                    pass
+            return
+        if err or not path:
+            dlg.show_message("下载失败", "安装包没下下来，检查一下网络再试一次。",
+                             extra=str(err)[:200])
+            dlg.set_callbacks(primary=dlg.close, secondary=None)
+            return
+        dlg.show_message("下载完成", "马上启动安装程序，她会先退出去，装好再回来～")
+        dlg.btn_primary.hide()
+        dlg.btn_secondary.hide()
+        dlg.set_callbacks()
+        QTimer.singleShot(1000, lambda: _launch_installer(path))
+
+    def _launch_installer(path):
+        try:
+            subprocess.Popen([path, "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
+        except Exception as e:
+            QMessageBox.warning(None, "更新失败", "启动安装包失败：\n%s" % e)
+            dlg.close()
+            return
         QApplication.quit()
-    except Exception as e:
-        QMessageBox.warning(parent, "更新失败", "下载或启动安装包失败：\n%s" % e)
+
+    bridge.checked.connect(_on_checked)
+    bridge.progress.connect(_on_progress)
+    bridge.downloaded.connect(_on_downloaded)
+    threading.Thread(target=_worker_check, daemon=True).start()
+
+
+def _open_page(url):
+    if url:
+        try:
+            os.startfile(url)
+        except Exception:
+            pass
 
 
 def stop_watcher():
