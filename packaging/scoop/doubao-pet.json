@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/ScoopInstaller/Scoop/master/schema.json",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "豆包桌宠：透明置顶的桌面桌宠，陪你打字、会溜达、会打瞌睡",
   "homepage": "https://github.com/qiubin110-sys/doubao-desktop-pet",
   "license": "MIT",
@@ -10,7 +10,7 @@
   ],
   "architecture": {
     "64bit": {
-      "url": "https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.1.4/DoubaoPet-1.1.4-win-x64.zip",
+      "url": "https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.1.5/DoubaoPet-1.1.5-win-x64.zip",
       "hash": "31A4CBB7469881B66937C09199DEE08C5F8A0DA35F5B47CE36E50F4118ADB083"
     }
   },
@@ -32,6 +32,7 @@
     }
   }
 }
+
 
 
 
