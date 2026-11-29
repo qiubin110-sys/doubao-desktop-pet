@@ -8,7 +8,9 @@ import os
 import sys
 import json
 import math
+import hashlib
 import random
+import re
 import tempfile
 import threading
 import time
@@ -181,23 +183,277 @@ def fetch_latest_release():
         data = json.loads(resp.read().decode("utf-8"))
     tag = str(data.get("tag_name", "")).strip()
     setup_url = ""
+    setup_sha = ""
     for asset in data.get("assets", []) or []:
         name = str(asset.get("name", ""))
         if name.lower().endswith(".exe") and "setup" in name.lower():
             setup_url = asset.get("browser_download_url", "")
+            setup_sha = str(asset.get("digest", "") or "")
             break
     if not setup_url:
         for asset in data.get("assets", []) or []:
             name = str(asset.get("name", ""))
             if name.lower().endswith(".exe"):
                 setup_url = asset.get("browser_download_url", "")
+                setup_sha = str(asset.get("digest", "") or "")
                 break
+    if setup_sha.lower().startswith("sha256:"):
+        setup_sha = setup_sha[7:]
     return {"version": tag.lstrip("vV") or tag, "setup_url": setup_url,
-            "page": data.get("html_url", "")}, None
+            "sha256": setup_sha.strip().lower(), "page": data.get("html_url", "")}, None
 
 
 def _mb(num):
     return "%.1f MB" % (float(num) / 1048576.0)
+
+
+def _speed(num):
+    """bytes/s -> 好读的速度字符串"""
+    num = float(num)
+    if num >= 1048576.0:
+        return "%.1f MB/s" % (num / 1048576.0)
+    if num >= 1024.0:
+        return "%.0f KB/s" % (num / 1024.0)
+    return "%.0f B/s" % num
+
+
+def _eta_text(eta):
+    if eta is None or eta <= 0:
+        return "计算中"
+    eta = int(round(eta))
+    if eta >= 3600:
+        return "剩 %d小时%02d分" % (eta // 3600, (eta % 3600) // 60)
+    if eta >= 60:
+        return "剩 %d分%02d秒" % (eta // 60, eta % 60)
+    return "剩 %d 秒" % eta
+
+
+UPDATE_CONNS = 8                    # 分段下载的并发连接数
+UPDATE_CHUNK_MIN = 1024 * 1024      # 小于 2MB 的包没必要多线程
+UPDATE_RETRIES = 4                  # 单个分片的重试次数
+UPDATE_PIECE = 262144               # 每次读 256KB
+
+
+def _http_get(url, extra=None, timeout=20):
+    headers = {"User-Agent": "DoubaoPet/%s" % APP_VERSION, "Accept": "*/*"}
+    if extra:
+        headers.update(extra)
+    return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout)
+
+
+def _probe_size(url):
+    """探测文件总大小与是否支持 Range。返回 (total, supports_range)"""
+    try:
+        with _http_get(url, {"Range": "bytes=0-0"}, timeout=15) as r:
+            if getattr(r, "status", 200) == 206:
+                cr = (r.headers.get("Content-Range") or "").strip()
+                m = re.match(r"bytes\s+\d+-\d+/(\d+)", cr)
+                if m:
+                    return int(m.group(1)), True
+    except Exception:
+        pass
+    try:
+        with _http_get(url, None, timeout=15) as r:
+            return int(r.headers.get("Content-Length") or 0), False
+    except Exception:
+        return 0, False
+
+
+def _rm(path):
+    try:
+        os.remove(path)
+    except Exception:
+        pass
+
+
+def _safe_replace(src, dst, tries=25):
+    """Windows 上有时句柄还没放，重命名会报占用，等一会儿再试"""
+    for i in range(tries):
+        try:
+            os.replace(src, dst)
+            return True
+        except PermissionError:
+            time.sleep(0.2)
+        except OSError:
+            if i >= tries - 1:
+                raise
+            time.sleep(0.2)
+    return False
+
+
+def download_asset(url, dest, on_progress=None, cancel=None, conns=UPDATE_CONNS):
+    """多线程分段下载 + 断点续传。中途取消保留 .part，下次接着下。
+
+    on_progress(done, total, speed_bytes_per_s, eta_seconds_or_None)
+    cancel() -> True 表示要求中止
+    返回 dest；失败抛异常。
+    """
+    cancel = cancel or (lambda: False)
+    part = dest + ".part"
+    meta_path = part + ".meta.json"
+    total, ranges_ok = _probe_size(url)
+
+    # 已经下完的残片（且没有未完成标记）直接改名交付
+    if (total and os.path.exists(part) and os.path.getsize(part) == total
+            and not os.path.exists(meta_path)):
+        if not _safe_replace(part, dest):
+            raise IOError("残片改名失败，文件被占用了")
+        _rm(meta_path)
+        if on_progress:
+            on_progress(total, total, 0.0, 0.0)
+        return dest
+
+    n = conns if (ranges_ok and total >= UPDATE_CHUNK_MIN * 2) else 1
+    chunk = int(math.ceil(float(total) / n)) if total else 0
+
+    done_list = [0] * n          # 每个分片已拿到的字节（相对分片起点）
+    if total and os.path.exists(part):
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+            if (meta.get("url") == url and int(meta.get("total", 0)) == total
+                    and int(meta.get("n", 0)) == n):
+                done_list = [max(0, min(chunk, int(x))) for x in (meta.get("done") or [0] * n)]
+        except Exception:
+            done_list = [0] * n
+        if os.path.getsize(part) != total:
+            done_list = [0] * n      # 残片尺寸和远端对不上，从头来
+    else:
+        done_list = [0] * n
+
+    if not ranges_ok:
+        done_list = [0]
+        n = 1
+        chunk = total
+
+    # 预分配，保证多线程能按偏移写；已有残片时用 r+b 保留已下数据
+    mode = "r+b" if os.path.exists(part) else "wb"
+    with open(part, mode) as f:
+        if total:
+            f.truncate(total)
+
+    lock = threading.Lock()
+    state = {"done": list(done_list)}
+    err_box = []
+    resps = []
+
+    def _close_all():
+        with lock:
+            live = list(resps)
+        for r in live:
+            try:
+                r.close()
+            except Exception:
+                pass
+
+    def _worker(i):
+        start = i * chunk
+        end = min(total - 1, start + chunk - 1) if total else -1
+        pos = start + state["done"][i]
+        if total and end >= 0 and pos > end:
+            return                      # 这个分片之前已经下完了
+        tries = 0
+        while True:
+            if cancel():
+                return
+            r = None
+            try:
+                extra = {"Range": "bytes=%d-%d" % (pos, end)} if (total and end >= 0) else None
+                r = _http_get(url, extra)
+                with lock:
+                    resps.append(r)
+                with open(part, "r+b") as fh:
+                    while end < 0 or pos <= end:
+                        if cancel():
+                            return
+                        want = UPDATE_PIECE if end < 0 else min(UPDATE_PIECE, end - pos + 1)
+                        buf = r.read(want)
+                        if not buf:
+                            raise IOError("连接被对方断开了")
+                        fh.seek(pos)
+                        fh.write(buf)
+                        pos += len(buf)
+                        with lock:
+                            state["done"][i] = pos - start
+                return
+            except Exception as e:
+                if cancel():
+                    return
+                tries += 1
+                if tries >= UPDATE_RETRIES:
+                    with lock:
+                        err_box.append(str(e) or e.__class__.__name__)
+                    return
+                time.sleep(min(8.0, 1.2 * tries))
+            finally:
+                if r is not None:
+                    with lock:
+                        try:
+                            resps.remove(r)
+                        except ValueError:
+                            pass
+                    try:
+                        r.close()
+                    except Exception:
+                        pass
+
+    def _save_meta():
+        try:
+            with lock:
+                snapshot = list(state["done"])
+            with open(meta_path, "w", encoding="utf-8") as f:
+                json.dump({"url": url, "total": total, "n": n,
+                           "done": snapshot, "ts": time.time()}, f)
+        except Exception:
+            pass
+
+    _save_meta()
+    threads = [threading.Thread(target=_worker, args=(i,), daemon=True) for i in range(n)]
+    for t in threads:
+        t.start()
+
+    samples = []
+    last_meta = time.time()
+    while any(t.is_alive() for t in threads):
+        time.sleep(0.25)
+        if cancel():
+            _close_all()
+            for t in threads:
+                t.join(timeout=6.0)
+            _save_meta()
+            raise RuntimeError("cancelled")
+        with lock:
+            done = sum(state["done"])
+        now = time.time()
+        samples.append((now, done))
+        while len(samples) > 3 and samples[0][0] < now - 2.0:
+            samples.pop(0)
+        span = now - samples[0][0]
+        speed = (done - samples[0][1]) / span if span > 0.2 else 0.0
+        eta = ((total - done) / speed) if (total and speed > 2048 and total > done) else None
+        if on_progress:
+            on_progress(done, total, speed, eta)
+        if now - last_meta > 1.5:
+            last_meta = now
+            _save_meta()
+
+    for t in threads:
+        t.join()
+
+    if err_box:
+        _save_meta()
+        raise IOError(err_box[0])
+
+    if total and os.path.getsize(part) != total:
+        _save_meta()
+        raise IOError("文件大小不对（%d / %d）" % (os.path.getsize(part), total))
+
+    if not _safe_replace(part, dest):
+        raise IOError("改名失败，文件被占用了")
+    _rm(meta_path)
+    if on_progress:
+        on_progress(total or os.path.getsize(dest), total or os.path.getsize(dest), 0.0, 0.0)
+    return dest
 
 
 class UpdateProgressDialog(QDialog):
@@ -316,15 +572,20 @@ class UpdateProgressDialog(QDialog):
         else:
             self.btn_secondary.hide()
 
-    def set_progress(self, done, total):
+    def set_progress(self, done, total, speed=None, eta=None):
         if total and total > 0:
             pct = int(min(100, done * 100 / total))
             self.bar.setRange(0, 100)
             self.bar.setValue(pct)
-            self.extra.setText("%d%% · %s / %s" % (pct, _mb(done), _mb(total)))
+            tail = ""
+            if speed:
+                tail += " · " + _speed(speed)
+            if eta is not None:
+                tail += " · " + _eta_text(eta)
+            self.extra.setText("%d%% · %s / %s%s" % (pct, _mb(done), _mb(total), tail))
         else:
             self.bar.setRange(0, 0)
-            self.extra.setText(_mb(done))
+            self.extra.setText(_mb(done) + (" · " + _speed(speed) if speed else ""))
 
     def set_callbacks(self, primary=None, secondary=None):
         self._primary_cb = primary
@@ -354,7 +615,7 @@ class UpdateProgressDialog(QDialog):
 
 class _UpdateBridge(QObject):
     checked = pyqtSignal(object, str)
-    progress = pyqtSignal(int, int)
+    progress = pyqtSignal(int, int, float, float)
     downloaded = pyqtSignal(str, str)
 
 
@@ -431,49 +692,63 @@ def check_update_interactive(parent=None):
     # ---------- 2. 下载 ----------
     def _start_download(info, new_v):
         state["cancelled"] = False
-        dlg.show_busy("正在下载 %s" % new_v, "安装包比较大，下完会自动静默安装。", determinate=True)
+        dlg.show_busy("正在下载 %s" % new_v,
+                      "%d 线程分段下载，支持断点续传；关了窗口下次还能接着下。" % UPDATE_CONNS,
+                      determinate=True)
         dlg.set_callbacks(secondary=lambda: _cancel())
+
+        def _sha256(path):
+            h = hashlib.sha256()
+            with open(path, "rb") as f:
+                while True:
+                    buf = f.read(1048576)
+                    if not buf:
+                        break
+                    h.update(buf)
+            return h.hexdigest().lower()
 
         def _worker_download():
             tmp = os.path.join(tempfile.gettempdir(), "DoubaoPet-Setup-%s.exe" % new_v)
+            want = (info.get("sha256") or "").lower()
+            last_emit = [0.0]
+
+            def _prog(done, total, speed, eta):
+                now = time.time()
+                if now - last_emit[0] < 0.2 and done < (total or 1):
+                    return
+                last_emit[0] = now
+                bridge.progress.emit(int(done), int(total or 0), float(speed or 0.0),
+                                     float(eta) if eta is not None else -1.0)
+
             try:
-                req = urllib.request.Request(info["setup_url"], headers={
-                    "User-Agent": "DoubaoPet/%s" % APP_VERSION,
-                })
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    total = int(resp.headers.get("Content-Length") or 0)
-                    got = 0
-                    last = 0.0
-                    with open(tmp, "wb") as f:
-                        while True:
-                            if state["cancelled"]:
-                                raise RuntimeError("cancelled")
-                            chunk = resp.read(65536)
-                            if not chunk:
-                                break
-                            f.write(chunk)
-                            got += len(chunk)
-                            now = time.time()
-                            if now - last > 0.2:
-                                last = now
-                                bridge.progress.emit(got, total)
+                for attempt in range(2):
+                    download_asset(info["setup_url"], tmp, on_progress=_prog,
+                                   cancel=lambda: state["cancelled"])
+                    if not want:
+                        break
+                    if _sha256(tmp) == want:
+                        break
+                    for p in (tmp + ".part", tmp + ".part.meta.json", tmp):
+                        _rm(p)
+                    if attempt == 1:
+                        raise IOError("安装包校验不通过，可能下坏了")
                 bridge.downloaded.emit(tmp, "")
             except Exception as e:
-                bridge.downloaded.emit("", "cancelled" if str(e) == "cancelled" else str(e))
+                msg = str(e)
+                bridge.downloaded.emit("", "cancelled" if msg == "cancelled" else msg)
 
         threading.Thread(target=_worker_download, daemon=True).start()
 
-    def _on_progress(done, total):
+    def _on_progress(done, total, speed, eta):
         if not state["cancelled"] and dlg.isVisible():
-            dlg.set_progress(done, total)
+            dlg.set_progress(done, total, speed, None if eta < 0 else eta)
 
     def _on_downloaded(path, err):
         if state["cancelled"]:
-            if path and os.path.exists(path):
-                try:
-                    os.remove(path)
-                except Exception:
-                    pass
+            # 取消不删残片：已下好的部分留着，下次点更新能接着下
+            if dlg.isVisible():
+                dlg.show_message("已取消", "下载已暂停，已经下好的部分留着呢，下次更新会接着下。")
+                dlg.set_callbacks(primary=dlg.close, secondary=None)
             return
         if err or not path:
             dlg.show_message("下载失败", "安装包没下下来，检查一下网络再试一次。",
