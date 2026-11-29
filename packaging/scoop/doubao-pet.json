@@ -11,7 +11,7 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/qiubin110-sys/doubao-desktop-pet/releases/download/v1.1.5/DoubaoPet-1.1.5-win-x64.zip",
-      "hash": "31A4CBB7469881B66937C09199DEE08C5F8A0DA35F5B47CE36E50F4118ADB083"
+      "hash": "A6D385712A68DB91E806029B49796B6842137D93B1B24260695A52070A64C478"
     }
   },
   "bin": "DoubaoPet.exe",
