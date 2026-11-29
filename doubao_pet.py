@@ -584,6 +584,7 @@ LINES_TYPING = [
     ("打字好快呀…", "type1"),
     ("我在旁边看着呢～", "type2"),
     ("别太拼，眼睛要歇一下。", "type3"),
+    ("我在陪你打字～", "typing0"),
 ]
 LINES_SLEEP_WAKE = [
     ("唔…我睡着了吗？", "wake1"),
@@ -591,9 +592,11 @@ LINES_SLEEP_WAKE = [
 ]
 HELLO_LINE = ("嗨，我上线啦～", "hello")
 
-# 打字碎碎念的门槛：连打满这么多秒才吭声；两句之间至少隔这么久
-TYPE_LINE_AFTER = 12.0
-TYPE_LINE_GAP = 40.0
+# 打字碎碎念的随机规则：
+#   每次开始一段连续打字，只有 TYPE_TALK_CHANCE 的概率会说话（其余时候只安静陪着）
+#   说话时间在这段打字开始后 TYPE_TALK_DELAY 秒的区间里随机挑一个点
+TYPE_TALK_CHANCE = 0.55
+TYPE_TALK_DELAY = (8.0, 35.0)
 
 # 监听哪些键（只看"有没有按"，不读任何内容）
 VK_CODES = (
@@ -1016,7 +1019,7 @@ class Pet(QWidget):
         self.key_hits = []
         self.kb_enabled = bool(self.cfg["kb_on"])
         self.passthrough = False
-        self.typing_line_shown = 0.0
+        self.type_talk_at = 0.0        # 这次打字会话里，计划说话的时刻（0 = 不说）
         self.settings_dialog = None
         self.autostart_on = bool(self.cfg.get("autostart"))
         try:
@@ -1165,9 +1168,13 @@ class Pet(QWidget):
         if not self.kb_enabled:
             return
         now = time.time()
-        # 连续打字计时：停顿超过 2.5 秒就重新起算
+        # 连续打字计时：停顿超过 2.5 秒就重新起算（算一次新的"打字会话"）
         if now - self.last_key > 2.5:
             self.type_since = now
+            # 这个会话到底说不说话、什么时候说，都是随机决定的
+            self.type_talk_at = 0.0
+            if random.random() < TYPE_TALK_CHANCE:
+                self.type_talk_at = now + random.uniform(*TYPE_TALK_DELAY)
         self.last_key = now
         self.key_hits.append(now)
         self.key_hits = [t for t in self.key_hits if now - t <= 2.0]
@@ -1175,11 +1182,9 @@ class Pet(QWidget):
             self.sleeping = False
         if self.walking:
             self.stop_walk()
-        # 只有"连打 12 秒以上"才可能冒一句，且两句话至少隔 40 秒
-        if (now - self.type_since >= TYPE_LINE_AFTER
-                and now - self.typing_line_shown >= TYPE_LINE_GAP
-                and random.random() < 0.35):
-            self.typing_line_shown = now
+        # 到点了就冒一句（一句话之后本会话不再吭声）
+        if self.type_talk_at and now >= self.type_talk_at:
+            self.type_talk_at = 0.0
             self.speak(random.choice(LINES_TYPING), 2.5)
 
     def random_action(self):
@@ -1288,8 +1293,7 @@ class Pet(QWidget):
         mode = self.resolve_mode()
         if mode != self.cur:
             self.cur = mode
-            if mode == "typing":
-                self.speak(("我在陪你打字～", "typing0"), 2.5)
+            # 切到"陪你打字"的姿势就安静换图，不再每次都播语音
 
         # 每帧兜底：任务栏变高/挪位，或者窗口被压到下面，都把她抬回地面上
         if not self.dragging:
