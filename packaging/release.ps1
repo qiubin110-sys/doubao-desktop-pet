@@ -33,8 +33,11 @@ Write-Host "== 2/6 同步 README 里的版本与下载链接" -ForegroundColor C
 $readme = Get-Content "README.md" -Raw -Encoding UTF8
 # 只动「徽章 + 下载链接」，不碰历史更新日志里的旧版本号
 $readme = $readme.Replace("version-v$old", "version-v$Version")
-$readme = $readme.Replace("/v$old/DoubaoPet-$old", "/v$Version/DoubaoPet-$Version")
-$readme = $readme.Replace("DoubaoPet-$old", "DoubaoPet-$Version")
+$readme = $readme.Replace("/v$old/", "/v$Version/")
+$readme = $readme.Replace("DoubaoPet-Setup-$old", "DoubaoPet-Setup-$Version")
+$readme = $readme.Replace("DoubaoPet-$old-win-x64", "DoubaoPet-$Version-win-x64")
+$readme = $readme.Replace("DoubaoPet-$old-portable", "DoubaoPet-$Version-portable")
+$readme = $readme.Replace("DoubaoPet-Uninstall-$old", "DoubaoPet-Uninstall-$Version")
 if (Test-Path "docs/release-notes/v$Version.md") {
     $notesText = Get-Content "docs/release-notes/v$Version.md" -Raw -Encoding UTF8
     $sumLines = ($notesText -split "`r?`n" | Where-Object { $_ -match '^-\s' }) -join "`r`n"
