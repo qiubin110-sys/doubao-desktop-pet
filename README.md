@@ -83,7 +83,9 @@
 
 ## 自动更新
 
-右键菜单或设置页里的「检查更新…」→ 查 GitHub Releases 最新版 → 有新版本就下载 Setup 并静默覆盖安装（`/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`），装完她自己回来。
+右键菜单或设置页里的「检查更新…」→ 弹出状态窗口（标题上点点点在动，说明程序没卡死）→ 查 GitHub Releases 最新版 → 有新版本就显示百分比进度条下载 Setup → 静默覆盖安装（`/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`），装完她自己回来。下载途中随时能点「取消」。
+
+![update](docs/update-progress.png)
 
 ## 项目根目录三件套
 
